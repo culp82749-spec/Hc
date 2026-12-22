@@ -1,13 +1,98 @@
 "use strict";
-/* Para publicar una versión nueva: cambia VERSION. Los datos del usuario viven en IndexedDB,
-   no en esta caché, así que actualizar o borrar la caché nunca elimina registros. */
-const VERSION="v1",CACHE="pediatrico-"+VERSION;
-const ASSETS=["./","index.html","css/app.css","js/storage.js","js/app.js","manifest.json","icon-192.png","icon-512.png","apple-touch-icon.png"];
-self.addEventListener("install",e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS.map(a=>new Request(a,{cache:"reload"})))).then(()=>self.skipWaiting()))});
-self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.indexOf("pediatrico-")===0&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
-/* Caché primero (arranca sin conexión) y se actualiza en segundo plano cuando hay red. */
-self.addEventListener("fetch",e=>{const r=e.request;if(r.method!=="GET"||new URL(r.url).origin!==self.location.origin)return;
-  const net=fetch(r).then(res=>{if(res&&res.ok){const c=res.clone();caches.open(CACHE).then(ch=>ch.put(r,c))}return res}).catch(()=>null);
-  e.waitUntil(net);
-  e.respondWith(caches.match(r,{ignoreSearch:true}).then(hit=>hit||net.then(res=>res||(r.mode==="navigate"?caches.match("index.html"):new Response("",{status:504})))));
+
+/* 
+   Para publicar una versión nueva: cambia VERSION.
+   Los datos del usuario viven en IndexedDB,
+   no en esta caché. Actualizar o borrar la caché
+   no elimina los registros.
+*/
+
+const VERSION = "v2";
+const CACHE = "pediatrico-" + VERSION;
+
+const ASSETS = [
+    "./",
+    "./index.html",
+    "./css/app.css",
+    "./js/storage.js",
+    "./js/app.js",
+    "./manifest.json",
+    "./icons/icon-192.png",
+    "./icons/icon-512.png",
+    "./icons/apple-touch-icon.png"
+];
+
+/* INSTALACIÓN */
+self.addEventListener("install", event => {
+    event.waitUntil(
+        caches.open(CACHE)
+            .then(cache => {
+                return cache.addAll(
+                    ASSETS.map(asset =>
+                        new Request(asset, { cache: "reload" })
+                    )
+                );
+            })
+            .then(() => self.skipWaiting())
+    );
 });
+
+/* ACTIVACIÓN Y LIMPIEZA DE CACHÉS ANTIGUAS */
+self.addEventListener("activate", event => {
+    event.waitUntil(
+        caches.keys()
+            .then(keys =>
+                Promise.all(
+                    keys
+                        .filter(key =>
+                            key.indexOf("pediatrico-") === 0 &&
+                            key !== CACHE
+                        )
+                        .map(key => caches.delete(key))
+                )
+            )
+            .then(() => self.clients.claim())
+    );
+});
+
+/* FUNCIONAMIENTO OFFLINE Y ACTUALIZACIONES */
+self.addEventListener("fetch", event => {
+    const request = event.request;
+
+    if (
+        request.method !== "GET" ||
+        new URL(request.url).origin !== self.location.origin
+    ) {
+        return;
+    }
+
+    const networkRequest = fetch(request)
+        .then(response => {
+            if (response && response.ok) {
+                const copy = response.clone();
+
+                caches.open(CACHE).then(cache => {
+                    cache.put(request, copy);
+                });
+            }
+
+            return response;
+        })
+        .catch(() => null);
+
+    event.waitUntil(networkRequest);
+
+    event.respondWith(
+        caches.match(request, { ignoreSearch: true })
+            .then(cached => {
+                return cached ||
+                    networkRequest.then(response =>
+                        response ||
+                        (
+                            request.mode === "navigate"
+                                ? caches.match("./index.html")
+                                : new Response("", { status: 504 })
+                        )
+                    );
+            })
+    );
